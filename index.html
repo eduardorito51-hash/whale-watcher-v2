@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WWA 2.0: Rastreamento de Baleias</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0d1117; color: #e6edf3; }
+        .card { background-color: #161b22; border: 1px solid #30363d; }
+        .btn-primary { background-color: #238636; transition: background-color 0.2s; }
+        .btn-primary:hover { background-color: #2ea043; }
+        .btn-secondary { background-color: #30363d; transition: background-color 0.2s; }
+        .btn-secondary:hover { background-color: #484f58; }
+        .btn-premium-locked { background-color: #9a6700; cursor: not-allowed; opacity: 0.7; }
+        .alert-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+        .dot-red { background-color: #f85149; animation: pulse-red 1.5s infinite; }
+        .dot-green { background-color: #3fb950; animation: pulse-green 1.5s infinite; }
+        .dot-yellow { background-color: #d29922; animation: pulse-yellow 1.5s infinite; }
+        @keyframes pulse-red { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes pulse-green { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes pulse-yellow { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        
+        /* Cores e ícones para Sentimento */
+        .sentiment-bullish { color: #3fb950; } /* Otimista */
+        .sentiment-bearish { color: #f85149; } /* Fúria/Medo */
+        .sentiment-neutral { color: #d29922; } /* Neutro */
+
+        /* Cores para a Previsão */
+        .forecast-long { color: #4F46E5; } /* Roxo para longo prazo */
+        .forecast-medium { color: #D97706; } /* Laranja para médio prazo */
+        .forecast-short { color: #EF4444; } /* Vermelho para curto prazo */
+
+        /* Cores para Risco Pessoal */
+        .risk-low { color: #3fb950; font-weight: 700; }
+        .risk-medium { color: #d29922; font-weight: 700; }
+        .risk-high { color: #f85149; font-weight: 700; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto">
+        <h1 class="text-3xl font-bold mb-6 text-center text-blue-400">🐳 WWA 2.0: Rastreamento de Baleias</h1>
+        <p class="text-center text-sm mb-8 text-gray-400">Rastreie movimentos de baleias, obtenha o Sentimento de IA e a Zona de Risco Pessoal.</p>
+
+        <!-- DASHBOARD CONTAINER -->
+        <div id="dashboard-view" class="space-y-6">
+            <div class="flex justify-between items-center pb-4 border-b border-gray-700">
+                <h2 class="text-xl font-semibold">Tokens Monitorados</h2>
+                <div class="flex items-center space-x-4">
+                    <!-- NOVO: Contador de Créditos Gemini -->
+                    <span id="gemini-credits-counter" class="text-sm font-semibold p-2 rounded-lg bg-yellow-900 text-yellow-300">
+                        Créditos Gemini: 3
+                    </span>
+                    <button onclick="changeView('add')" class="btn-primary px-4 py-2 rounded-lg font-semibold text-sm">
+                        + Adicionar Novo Token
+                    </button>
+                </div>
+            </div>
+
+            <!-- TOKEN LIST -->
+            <div id="token-list" class="space-y-4">
+                <p id="loading-tokens" class="text-center text-gray-500">Carregando tokens...</p>
+                <!-- Tokens serão injetados aqui -->
+            </div>
+        </div>
+
+        <!-- ADD TOKEN VIEW -->
+        <div id="add-token-view" class="hidden">
+            <button onclick="changeView('dashboard')" class="btn-secondary px-3 py-1 mb-4 rounded-lg text-sm">&larr; Voltar</button>
+
+            <div class="card p-6 rounded-xl shadow-lg">
+                <h2 class="text-2xl font-semibold mb-4 text-blue-400">Adicionar Token (CoinGecko ID)</h2>
+                <p class="text-sm text-gray-400 mb-4">Para obter NOME e SÍMBOLO corretos, usamos o ID da CoinGecko.</p>
+
+                <div class="space-y-4">
+                    <input type="text" id="token-id-input" placeholder="Ex: sky-token" class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:ring-blue-500 focus:border-blue-500 text-white" required>
+                    
+                    <!-- 🚨 SELEÇÃO DE RISCO PESSOAL -->
+                    <div>
+                        <label for="risk-select" class="block text-sm font-medium mb-1 text-gray-300">Zona de Risco Pessoal para este Token:</label>
+                        <select id="risk-select" class="w-full p-3 rounded-lg bg-gray-700 border border-gray-600 focus:ring-blue-500 focus:border-blue-500 text-white">
+                            <option value="medium">Média (Recomendado)</option>
+                            <option value="low">Baixa (Conservador)</option>
+                            <option value="high">Alta (Agressivo)</option>
+                        </select>
+                    </div>
+
+                    <button id="search-token-btn" onclick="fetchAndDisplayTokenData()" class="btn-primary w-full py-3 rounded-lg font-bold">
+                        Buscar e Adicionar Token
+                    </button>
+                </div>
+
+                <!-- SEARCH RESULT / CONFIRMATION -->
+                <div id="search-result-area" class="mt-6 p-4 rounded-lg border-2 border-dashed border-gray-600 hidden">
+                    <p class="text-lg font-semibold mb-2 text-green-400">Token Encontrado! ✅</p>
+                    <p class="text-sm mb-4 text-gray-400">Confirme os dados antes de salvar no rastreamento:</p>
+                    <div id="token-preview" class="space-y-1 text-sm">
+                        <!-- Dados do Preview injetados aqui -->
+                    </div>
+                    <button onclick="saveTokenToFirestore()" class="btn-primary w-full py-2 mt-4 rounded-lg font-bold">
+                        Confirmar e Salvar Token
+                    </button>
+                </div>
+                <p id="search-error" class="mt-4 text-red-400 hidden"></p>
+            </div>
+        </div>
+
+        <!-- AI GUIDANCE MODAL -->
+        <div id="guidance-modal" class="fixed inset-0 bg-black bg-opacity-75 z-50 hidden p-4 flex items-center justify-center">
+            <div class="card w-full max-w-xl p-6 rounded-xl relative">
+                <button onclick="closeModal()" class="absolute top-3 right-3 text-gray-400 hover:text-gray-200 text-xl font-bold">&times;</button>
+                <h3 class="text-2xl font-bold mb-4 text-blue-300">Guia de Ação do Gemini (AI)</h3>
+                <p id="modal-alert-context" class="mb-4 text-sm text-yellow-300"></p>
+
+                <div id="guidance-content">
+                    <!-- Conteúdo dinâmico (loading, texto ou erro de paywall) -->
+                </div>
+
+                <button onclick="closeModal()" class="btn-secondary px-4 py-2 mt-6 rounded-lg font-semibold text-sm float-right">
+                    Fechar
+                </button>
+            </div>
+        </div>
+
+        <!-- MESSAGE BOX (Non-alert) -->
+        <div id="message-box" class="fixed bottom-4 right-4 bg-blue-600 text-white px-6 py-3 rounded-lg shadow-xl hidden" role="alert"></div>
+    </div>
+
+    <!-- Firebase Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, doc, setDoc, deleteDoc, updateDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Variáveis globais do Firebase
+        let app, db, auth;
+        let userId = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const apiKey = ""; // Chave da API Gemini
+
+        // Estado do App (NOVO: Dados do usuário/créditos)
+        let monitoredTokens = [];
+        let authReady = false;
+        let userProfile = {
+            geminiCredits: 3, // 🚨 NOVO: Créditos para o Metered Paywall
+            isPremium: false, // 🚨 NOVO: Flag de Assinatura
+        };
+        let simulationInterval;
+
+        // Configuração do Firebase
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+            apiKey: "MOCK_API_KEY",
+            authDomain: "mock-project.firebaseapp.com",
+            projectId: "mock-project",
+            storageBucket: "mock-project.appspot.com",
+            messagingSenderId: "123456789012",
+            appId: "1:123456789012:web:abcdef1234567890abcdef"
+        };
+
+        // Mapeamento de Risco
+        const riskMap = {
+            low: { text: 'Baixa', class: 'risk-low' },
+            medium: { text: 'Média', class: 'risk-medium' },
+            high: { text: 'Alta', class: 'risk-high' }
+        };
+
+        // Função para mostrar mensagens temporárias
+        window.showMessage = (message, duration = 3000) => {
+            const box = document.getElementById('message-box');
+            box.textContent = message;
+            box.classList.remove('hidden');
+            setTimeout(() => {
+                box.classList.add('hidden');
+            }, duration);
+        };
+
+        // Converte dados para exibição (moeda, percentagem)
+        const formatData = (data) => {
+            const price = parseFloat(data.price) || 0;
+            const holdersChange = parseFloat(data.concDelta) || 0;
+            const sentimentScore = parseFloat(data.sentimentScore) || 50;
+
+            // Mapeamento do Sentimento
+            let sentimentMood = { text: 'Neutro', class: 'sentiment-neutral', icon: '😶' };
+            if (sentimentScore >= 75) {
+                sentimentMood = { text: 'Otimista', class: 'sentiment-bullish', icon: '😊' };
+            } else if (sentimentScore <= 30) {
+                sentimentMood = { text: 'Fúria/Medo', class: 'sentiment-bearish', icon: '😠' };
+            }
+            
+            // Mapeamento do Risco Pessoal
+            const risk = riskMap[data.riskTolerance] || riskMap.medium;
+
+            return {
+                ...data,
+                price: price.toLocaleString('pt-BR', { style: 'currency', currency: 'USD' }),
+                concDelta: holdersChange.toFixed(1) + '%',
+                sentimentMood: sentimentMood,
+                riskProfile: risk // Novo campo formatado
+            };
+        };
+
+
+        // ** FIREBASE E AUTENTICAÇÃO **
+
+        const getCollectionRef = (collectionName) => {
+            if (!db || !userId) return null;
+            return collection(db, `artifacts/${appId}/users/${userId}/${collectionName}`);
+        };
+
+        const getProfileDocRef = () => {
+             if (!db || !userId) return null;
+             return doc(db, `artifacts/${appId}/users/${userId}/profile`, 'status'); // Documento único para o perfil
+        };
+
+        const initUserProfile = async () => {
+            const profileRef = getProfileDocRef();
+            if (!profileRef) return;
+
+            const profileSnap = await getDoc(profileRef);
+            
+            if (!profileSnap.exists()) {
+                // Cria o perfil inicial com créditos de trial (3)
+                userProfile = {
+                    geminiCredits: 3,
+                    isPremium: false,
+                };
+                await setDoc(profileRef, userProfile);
+                showMessage("Bem-vindo! Você tem 3 Créditos Gemini de teste.", 4000);
+            } else {
+                userProfile = profileSnap.data();
+            }
+
+            // Monitora o perfil em tempo real para o contador de créditos
+            onSnapshot(profileRef, (doc) => {
+                userProfile = doc.data() || userProfile;
+                updateCreditCounterUI();
+            });
+
+            updateCreditCounterUI();
+        };
+        
+        const updateCreditCounterUI = () => {
+            const counter = document.getElementById('gemini-credits-counter');
+            if (counter) {
+                const credits = userProfile.geminiCredits;
+                counter.textContent = `Créditos Gemini: ${credits}`;
+                if (credits <= 0 && !userProfile.isPremium) {
+                    counter.classList.remove('bg-yellow-900', 'text-yellow-300');
+                    counter.classList.add('bg-red-900', 'text-red-300');
+                } else {
+                    counter.classList.add('bg-yellow-900', 'text-yellow-300');
+                    counter.classList.remove('bg-red-900', 'text-red-300');
+                }
+            }
+        };
+
+
+        const initFirebase = async () => {
+            try {
+                if (typeof app === 'undefined' || app === null) {
+                    app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+                    setLogLevel('debug');
+                }
+
+                await setPersistence(auth, browserLocalPersistence);
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        await initUserProfile(); // Carrega/Inicializa o perfil de créditos
+                        authReady = true;
+                        startDataMonitoring();
+                    } else {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    }
+                });
+
+            } catch (error) {
+                console.error("Erro na inicialização do Firebase ou autenticação:", error);
+                showMessage("Erro de conexão com o Firebase. Consulte o console.", 5000);
+            }
+        };
+
+        // ** WWA CORE LOGIC: SIMULAÇÃO DE TEMPO REAL **
+
+        const simulateMarketVariation = (currentData) => {
+            const currentPrice = parseFloat(currentData.price);
+            const currentConcDelta = parseFloat(currentData.concDelta);
+            const currentPriceChange48h = parseFloat(currentData.priceChange48h);
+            const currentSentimentScore = parseFloat(currentData.sentimentScore) || 50;
+
+            const price = currentPrice * (1 + (Math.random() - 0.5) * 0.02); 
+            const concDelta = currentConcDelta + (Math.random() - 0.5) * 0.5;
+            const priceChange48h = currentPriceChange48h + (Math.random() - 0.5) * 0.5;
+            
+            let sentiment = currentSentimentScore + (Math.random() - 0.5) * 10;
+            if (concDelta > 10) { sentiment += 5; }
+            if (concDelta < -5) { sentiment -= 5; }
+            sentiment = Math.min(100, Math.max(0, sentiment));
+
+            return {
+                ...currentData,
+                price: parseFloat(price.toFixed(4)),
+                concDelta: parseFloat(concDelta.toFixed(2)),
+                priceChange48h: parseFloat(priceChange48h.toFixed(2)),
+                sentimentScore: parseFloat(sentiment.toFixed(0)), 
+                lastSimulatedUpdate: new Date().toISOString()
+            };
+        };
+
+        const runSimulationUpdate = async () => {
+            if (!authReady || monitoredTokens.length === 0) return;
+
+            for (const token of monitoredTokens) {
+                try {
+                    const newMockData = simulateMarketVariation(token);
+                    const docRef = doc(getCollectionRef('tokens'), token.id);
+                    
+                    await updateDoc(docRef, {
+                        price: newMockData.price,
+                        concDelta: newMockData.concDelta,
+                        priceChange48h: newMockData.priceChange48h,
+                        sentimentScore: newMockData.sentimentScore, 
+                        lastSimulatedUpdate: newMockData.lastSimulatedUpdate
+                    });
+                } catch (e) {
+                    console.error(`Erro ao simular update para token ${token.symbol}:`, e);
+                }
+            }
+        };
+
+
+        // ** WWA CORE LOGIC: ALERTAS E PREVISÃO DE MARÉ **
+        
+        // Previsão de Tempo baseada no Alerta
+        const getTidalWaveForecast = (alertType) => {
+            let forecast = { label: 'Sem Previsão de Movimento', timeWindow: 'Monitoramento Normal', class: 'text-gray-500' };
+
+            switch (alertType) {
+                case 'ACUMULAÇÃO SILENCIOSA':
+                    forecast = { label: 'Pico de Alta Estimado', timeWindow: '48-72 Horas', class: 'forecast-long' };
+                    break;
+                case 'CONFIRMAÇÃO DE PUMP':
+                    forecast = { label: 'Pico de Volume Estimado', timeWindow: '12-24 Horas', class: 'forecast-medium' };
+                    break;
+                case 'RISCO DE DISTRIBUIÇÃO LENTA':
+                    forecast = { label: 'Pico de Queda/Venda Estimado', timeWindow: '6-12 Horas', class: 'forecast-short' };
+                    break;
+            }
+            return forecast;
+        }
+
+        // Função Central de Lógica de Alerta
+        const checkAlerts = (token) => {
+            const priceChange48h = parseFloat(token.priceChange48h) || 0;
+            const concDelta = parseFloat(token.concDelta) || 0;
+            const simulatedVolumeChange = priceChange48h > 3 ? 60 : 10;
+            
+            let alertType = 'NENHUM';
+            let alertMessage = 'Status Normal. Preço e Sentimento estáveis.';
+            let dotClass = '';
+
+            // 1. 🟢 Alerta de ACUMULAÇÃO SILENCIOSA (Entrada)
+            if (concDelta > 10 && priceChange48h < 5) {
+                alertType = 'ACUMULAÇÃO SILENCIOSA';
+                alertMessage = '🚨 ACUMULAÇÃO SILENCIOSA DETECTADA. Baleias comprando na baixa.';
+                dotClass = 'dot-green';
+            }
+            
+            // 2. 🟡 Alerta de CONFIRMAÇÃO DE PUMP (Meio do Ciclo)
+            else if (priceChange48h > 10 && simulatedVolumeChange > 50) {
+                 alertType = 'CONFIRMAÇÃO DE PUMP';
+                 alertMessage = '⚠️ CONFIRMAÇÃO DE PUMP. Alta de +10% em 24h. Momento de monitoramento.';
+                 dotClass = 'dot-yellow';
+            }
+
+            // 3. 🔴 Alerta de RISCO DE DUMP (Saída/Venda)
+            else if (concDelta < -5 && priceChange48h > 0) { 
+                 alertType = 'RISCO DE DISTRIBUIÇÃO LENTA';
+                 alertMessage = '🛑 RISCO: Top Holders vendendo. Prepare-se para o movimento.';
+                 dotClass = 'dot-red';
+            }
+            
+            return { alertType, alertMessage, dotClass };
+        };
+
+
+        // ** WWA CORE LOGIC: PAYWALL E API GEMINI (AI) **
+
+        const showPaywallMessage = (message) => {
+            const modal = document.getElementById('guidance-modal');
+            const content = document.getElementById('guidance-content');
+            
+            content.innerHTML = `
+                <div class="p-4 bg-red-900/30 border border-red-800 rounded-lg">
+                    <p class="text-lg font-semibold text-red-300 mb-2">Acesso Bloqueado</p>
+                    <p class="text-sm text-red-200">${message}</p>
+                    <button class="btn-secondary mt-4 px-4 py-2 rounded-lg font-bold bg-yellow-600 hover:bg-yellow-700 text-black">
+                        Assinar WWA Premium
+                    </button>
+                </div>
+            `;
+            modal.classList.remove('hidden');
+        };
+
+        const decrementCredit = async () => {
+             const profileRef = getProfileDocRef();
+             if (profileRef) {
+                 await updateDoc(profileRef, {
+                     geminiCredits: userProfile.geminiCredits - 1
+                 });
+             }
+        };
+
+
+        window.getGeminiGuidance = async (symbol, price, concentration, priceChange, sentimentMoodText, tidalForecastTime, alertMessage, userRisk) => {
+            
+            // 🚨 NOVO: Lógica de Paywall de Créditos
+            if (!userProfile.isPremium && userProfile.geminiCredits <= 0) {
+                showPaywallMessage(`Seu limite de ${userProfile.geminiCredits} Créditos Gemini gratuitos foi esgotado. Assine para continuar a receber a Orientação de Ação por IA.`);
+                return;
+            }
+
+            const modal = document.getElementById('guidance-modal');
+            const content = document.getElementById('guidance-content');
+            const context = document.getElementById('modal-alert-context');
+
+            // Preparar UI para Loading
+            context.textContent = `Orientação para ${symbol} (Risco Pessoal: ${userRisk} / Alerta: ${alertMessage})`;
+            content.innerHTML = `
+                <div id="guidance-loading" class="text-center">
+                    <p class="text-sm text-gray-400 italic mb-4">Consultando a IA para uma análise fundamentada em tempo real...</p>
+                    <svg class="animate-spin h-5 w-5 text-blue-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+                <div id="guidance-text" class="text-sm mt-4 space-y-3"></div>
+            `;
+            modal.classList.remove('hidden');
+
+            const text = document.getElementById('guidance-text');
+            
+            // Lógica da API Gemini
+            const systemPrompt = "Você é um consultor de análise de mercado de criptomoedas, experiente e cauteloso. Sua função é fornecer uma análise concisa (máximo 4 parágrafos) do significado de um alerta de mercado para um trader leigo e sugerir os PRÓXIMOS PASSOS para pesquisa, sem dar conselhos financeiros diretos. **Você deve ajustar a cautela do seu conselho com base na 'Zona de Risco Pessoal' do usuário.** Sempre comece com um aviso de que esta não é uma recomendação de investimento. Use a ferramenta de busca para obter contexto de mercado atual.";
+            
+            const userQuery = `O token ${symbol} está exibindo o alerta: "${alertMessage}". Os dados são: Preço: ${price}, Concentração de Top Holders: ${concentration}, Variação 48h: ${priceChange}. O Sentimento de IA está como: "${sentimentMoodText}". A previsão de tempo para o próximo pico de movimento é de "${tidalForecastTime}". A **Zona de Risco Pessoal** definida pelo usuário para este ativo é **${userRisk}**. Forneça uma orientação clara e cautelosa sobre o que um iniciante deve fazer a seguir, usando a combinação de Sentimento, Alerta, Previsão e, CRITICAMENTE, o Risco Pessoal do usuário para fundamentar a análise.`;
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            let response;
+            let retryCount = 0;
+            const maxRetries = 3;
+
+            // Implementação de Backoff Exponencial
+            while (retryCount < maxRetries) {
+                try {
+                    response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        // Se a chamada for bem-sucedida, decrementar o crédito se não for premium
+                        if (!userProfile.isPremium) {
+                            await decrementCredit();
+                        }
+                        break;
+                    } else if (response.status === 429) {
+                        retryCount++;
+                        const delay = Math.pow(2, retryCount) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    } else {
+                        throw new Error(`API Error: ${response.status}`);
+                    }
+                } catch (error) {
+                    console.error("Fetch failed:", error);
+                    break;
+                }
+            }
+
+            document.getElementById('guidance-loading').classList.add('hidden');
+
+            if (!response || !response.ok) {
+                text.innerHTML = '<p class="text-red-400">Erro ao consultar a IA. Tente novamente mais tarde.</p>';
+                return;
+            }
+
+            const result = await response.json();
+            const candidate = result.candidates?.[0];
+
+            if (candidate && candidate.content?.parts?.[0]?.text) {
+                const aiText = candidate.content.parts[0].text;
+                text.innerHTML = aiText.split('\n').map(p => p.trim() ? `<p>${p}</p>` : '').join('');
+
+                const groundingMetadata = candidate.groundingMetadata;
+                if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                    const sources = groundingMetadata.groundingAttributions
+                        .map(attribution => ({ uri: attribution.web?.uri, title: attribution.web?.title }))
+                        .filter(source => source.uri && source.title);
+
+                    if (sources.length > 0) {
+                        let sourceHtml = '<p class="text-xs mt-4 pt-2 border-t border-gray-700 text-gray-500">Fontes para Contexto:</p>';
+                        sourceHtml += '<ul class="list-disc ml-5 text-xs text-gray-500">';
+                        sources.forEach(s => {
+                            sourceHtml += `<li><a href="${s.uri}" target="_blank" class="hover:text-blue-400">${s.title}</a></li>`;
+                        });
+                        sourceHtml += '</ul>';
+                        text.innerHTML += sourceHtml;
+                    }
+                }
+
+            } else {
+                text.innerHTML = '<p class="text-red-400">A IA não conseguiu gerar uma análise. Verifique a conexão.</p>';
+            }
+        };
+
+        window.closeModal = () => {
+            document.getElementById('guidance-modal').classList.add('hidden');
+        };
+
+
+        // ** WWA CORE LOGIC: RENDER & DISPLAY **
+
+        const renderTokenList = () => {
+            const listElement = document.getElementById('token-list');
+            const loadingElement = document.getElementById('loading-tokens');
+            
+            // 🚨 NOVO: Define o estado do botão baseado nos créditos
+            const isAccessFree = userProfile.isPremium || userProfile.geminiCredits > 0;
+            const buttonClass = isAccessFree ? 'btn-primary' : 'btn-premium-locked';
+            const buttonText = isAccessFree ? 'Ação Gemini' : 'ASSINAR';
+            const buttonAction = isAccessFree 
+                ? (token) => `getGeminiGuidance('${token.symbol}', '${token.price}', '${token.concDelta}', '${token.priceChange48h}', '${token.sentimentMood.text}', '${getTidalWaveForecast(checkAlerts(token).alertType).timeWindow}', '${checkAlerts(token).alertMessage}', '${token.riskProfile.text}')`
+                : () => `showPaywallMessage('Você esgotou seus créditos. Clique em ASSINAR para desbloquear o guia de ação ilimitado.')`;
+            
+            if (!authReady) {
+                if (loadingElement) {
+                    loadingElement.textContent = "Aguardando autenticação...";
+                }
+                return;
+            }
+
+            if (loadingElement) {
+                loadingElement.classList.add('hidden');
+            }
+            
+            listElement.innerHTML = '';
+
+            if (monitoredTokens.length === 0) {
+                listElement.innerHTML = '<p class="text-center text-gray-500 p-8 card rounded-xl">Nenhum token adicionado. Clique em "Adicionar Novo Token" para começar.</p>';
+                return;
+            }
+
+            monitoredTokens.forEach(token => {
+                const formattedToken = formatData(token);
+                const { alertType, alertMessage, dotClass } = checkAlerts(token);
+                const forecast = getTidalWaveForecast(alertType);
+
+                const cardHtml = `
+                    <div class="card p-4 rounded-xl flex justify-between items-center transition duration-200 hover:bg-gray-800">
+                        <!-- Nome e Símbolo -->
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center">
+                                <span class="text-lg font-bold truncate">${formattedToken.name || 'Nome Desconhecido'}</span>
+                                <span class="ml-2 text-sm text-gray-500">(${formattedToken.symbol || 'EXT'})</span>
+                            </div>
+                            <p class="text-sm text-gray-400 mt-1">Preço: ${formattedToken.price}</p>
+                            <!-- 🚨 Risco Pessoal -->
+                            <p class="text-xs mt-1">Risco Pessoal: <span class="${formattedToken.riskProfile.class}">${formattedToken.riskProfile.text.toUpperCase()}</span></p>
+                        </div>
+
+                        <!-- Métricas e Alerta -->
+                        <div class="flex-1 min-w-0 mx-4 hidden sm:block space-y-1">
+                            <p class="text-sm text-gray-300 truncate">Concentração Δ: <span class="${formattedToken.concDelta.startsWith('-') ? 'text-red-400' : 'text-green-400'}">${formattedToken.concDelta}</span></p>
+                            <p class="text-sm text-gray-300 truncate">Sentimento de IA: <span class="${formattedToken.sentimentMood.class}">${formattedToken.sentimentMood.icon} ${formattedToken.sentimentMood.text}</span></p>
+                            <p class="text-sm text-gray-300 truncate">${forecast.label}: <span class="${forecast.class} font-bold">${forecast.timeWindow}</span></p>
+                        </div>
+
+                        <!-- Status e Ação -->
+                        <div class="flex flex-col items-end space-y-2">
+                            <div class="text-sm font-semibold flex items-center">
+                                ${alertType !== 'NENHUM' ? `<span class="alert-dot ${dotClass}"></span>` : ''}
+                                <span class="${alertType === 'NENHUM' ? 'text-gray-500' : (dotClass === 'dot-red' ? 'text-red-400' : (dotClass === 'dot-yellow' ? 'text-yellow-400' : 'text-green-400'))}">${alertType}</span>
+                            </div>
+                            
+                            <div class="flex space-x-2">
+                                ${alertType !== 'NENHUM' ? `
+                                    <button onclick="${buttonAction(formattedToken)}"
+                                        class="${buttonClass} px-3 py-1 text-xs rounded-lg font-semibold">
+                                        ${buttonText}
+                                    </button>` : ''}
+                                
+                                <button onclick="deleteToken('${token.id}')" class="btn-secondary px-3 py-1 text-xs rounded-lg font-semibold text-red-400">
+                                    Excluir
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                listElement.innerHTML += cardHtml;
+            });
+        };
+
+
+        // ** FIREBASE DATA MANAGEMENT **
+
+        const startDataMonitoring = () => {
+            if (!authReady) return;
+
+            // 1. Monitorar Coleção 'tokens'
+            const q = query(getCollectionRef('tokens'));
+
+            onSnapshot(q, (querySnapshot) => {
+                monitoredTokens = [];
+                querySnapshot.forEach((doc) => {
+                    monitoredTokens.push({ id: doc.id, ...doc.data() });
+                });
+                renderTokenList();
+            }, (error) => {
+                console.error("Erro ao monitorar tokens:", error);
+                showMessage("Erro ao carregar lista de tokens.", 5000);
+            });
+
+            // 2. Iniciar Simulação de Tempo Real (Update de Dados)
+            if (typeof window.simulationInterval === 'undefined') {
+                window.simulationInterval = setInterval(runSimulationUpdate, 10000); 
+                runSimulationUpdate(); 
+            }
+        };
+
+        window.saveTokenToFirestore = async () => {
+            const previewData = JSON.parse(document.getElementById('search-token-btn').dataset.preview || '{}');
+            const riskTolerance = document.getElementById('risk-select').value; // Coleta o risco
+
+            if (!previewData || !authReady) {
+                showMessage("Dados do token ausentes ou autenticação pendente.", 3000);
+                return;
+            }
+
+            try {
+                const dataToSave = {
+                    ...previewData,
+                    price: parseFloat(previewData.price),
+                    concDelta: parseFloat(previewData.concDelta),
+                    priceChange48h: parseFloat(previewData.priceChange48h),
+                    sentimentScore: parseFloat(previewData.sentimentScore), 
+                    riskTolerance: riskTolerance, // Salva a tolerância
+                    addedAt: new Date().toISOString()
+                };
+
+                const docRef = doc(getCollectionRef('tokens'), previewData.symbol);
+
+                await setDoc(docRef, dataToSave);
+
+                showMessage(`Token ${previewData.symbol} adicionado com sucesso!`, 3000);
+                document.getElementById('search-result-area').classList.add('hidden');
+                document.getElementById('token-id-input').value = '';
+                changeView('dashboard');
+
+            } catch (e) {
+                console.error("Erro ao adicionar documento:", e);
+                showMessage("Erro ao salvar o token. Verifique o console.", 5000);
+            }
+        };
+
+        window.deleteToken = async (tokenId) => {
+            if (!authReady) return;
+            try {
+                await deleteDoc(doc(getCollectionRef('tokens'), tokenId));
+                showMessage(`Token ${tokenId} excluído.`, 3000);
+            } catch (e) {
+                console.error("Erro ao excluir documento:", e);
+                showMessage("Erro ao excluir o token. Verifique o console.", 5000);
+            }
+        };
+
+
+        // ** WWA CORE LOGIC: SIMULAÇÃO DA API (Etherscan/CoinGecko) **
+
+        window.fetchAndDisplayTokenData = async () => {
+            const tokenId = document.getElementById('token-id-input').value.trim().toLowerCase();
+            const riskSelected = document.getElementById('risk-select').value; // Obtém o risco selecionado
+            const searchBtn = document.getElementById('search-token-btn');
+            const errorArea = document.getElementById('search-error');
+            const resultArea = document.getElementById('search-result-area');
+            const previewArea = document.getElementById('token-preview');
+
+            if (!tokenId) {
+                errorArea.textContent = "Insira o ID do token (ex: sky-token).";
+                errorArea.classList.remove('hidden');
+                return;
+            }
+
+            errorArea.classList.add('hidden');
+            resultArea.classList.add('hidden');
+            searchBtn.textContent = 'Buscando dados...';
+            searchBtn.disabled = true;
+
+            await new Promise(resolve => setTimeout(resolve, 1500));
+
+            // Dados Mockados para Demonstração
+            let mockData;
+            switch(tokenId) {
+                case 'sky-token':
+                    mockData = {
+                        name: 'SKY Token (Alpha)',
+                        symbol: 'SKY',
+                        price: 0.0507,
+                        marketCap: 22000000,
+                        volume24h: 3000000,
+                        top10Holders: 55.2,
+                        concDelta: 11.5, // Forte ACUMULAÇÃO
+                        priceChange48h: 1.5, // Preço estável
+                        sentimentScore: 30, // Baixo Sentimento de IA
+                        riskTolerance: riskSelected // Inclui a seleção
+                    };
+                    break;
+                case 'example-token':
+                    mockData = {
+                        name: 'Example Token',
+                        symbol: 'EXT',
+                        price: 14.07,
+                        marketCap: 208400000,
+                        volume24h: 3900000,
+                        top10Holders: 31.4,
+                        concDelta: -5.4, // Distribuição Lenta
+                        priceChange48h: 3.96, // Preço estável
+                        sentimentScore: 78, // Alto Sentimento de IA
+                        riskTolerance: riskSelected // Inclui a seleção
+                    };
+                    break;
+                default:
+                    mockData = {
+                        name: 'Crypto Volátil',
+                        symbol: tokenId.toUpperCase().substring(0, 4),
+                        price: 0.12,
+                        marketCap: 5000000,
+                        volume24h: 1500000,
+                        top10Holders: 45.0,
+                        concDelta: 5.0,
+                        priceChange48h: 8.0,
+                        sentimentScore: 55, // Sentimento Neutro
+                        riskTolerance: riskSelected // Inclui a seleção
+                    };
+            }
+
+            // Exibir resultados formatados
+            const formattedData = formatData(mockData);
+            previewArea.innerHTML = `
+                <p><strong>Nome:</strong> <span class="text-green-400">${formattedData.name}</span></p>
+                <p><strong>Símbolo:</strong> <span class="text-green-400">${formattedData.symbol}</span></p>
+                <p><strong>Preço:</strong> ${formattedData.price}</p>
+                <p><strong>Conc. Top 10 Δ 72h:</strong> ${formattedData.concDelta}</p>
+                <p><strong>Sentimento de IA:</strong> <span class="${formattedData.sentimentMood.class}">${formattedData.sentimentMood.icon} ${formattedData.sentimentMood.text}</span></p>
+                <p><strong>Risco Pessoal Selecionado:</strong> <span class="${formattedData.riskProfile.class}">${formattedData.riskProfile.text.toUpperCase()}</span></p>
+            `;
+
+            searchBtn.dataset.preview = JSON.stringify(mockData);
+            resultArea.classList.remove('hidden');
+            searchBtn.textContent = 'Buscar e Adicionar Token';
+            searchBtn.disabled = false;
+        };
+
+
+        // ** VIEW MANAGEMENT **
+
+        const changeView = (view) => {
+            document.getElementById('dashboard-view').classList.add('hidden');
+            document.getElementById('add-token-view').classList.add('hidden');
+
+            if (view === 'dashboard') {
+                document.getElementById('dashboard-view').classList.remove('hidden');
+            } else if (view === 'add') {
+                document.getElementById('add-token-view').classList.remove('hidden');
+                document.getElementById('search-result-area').classList.add('hidden');
+                document.getElementById('search-error').classList.add('hidden');
+                document.getElementById('token-id-input').value = '';
+                document.getElementById('risk-select').value = 'medium'; // Reseta o seletor
+            }
+        };
+
+        // Initialize App
+        window.onload = initFirebase;
+        window.changeView = changeView;
+        window.showPaywallMessage = showPaywallMessage;
+    </script>
+</body>
+</html>
